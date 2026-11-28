@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 import numpy as np
 import pandas as pd
 import matplotlib.pyplot as plt
@@ -17,8 +15,7 @@ ALPHA = 0.05
 SEED = 42
 
 
-def fit_ols(formula: str, df: pd.DataFrame, cluster: str | None = None):
-    """OLS model. Če je podan `cluster` (npr. 'iteration'), so SE robustni na skupine."""
+def fit_ols(formula, df, cluster=None):
     model = smf.ols(formula, data=df)
 
     if cluster is None:
@@ -27,20 +24,11 @@ def fit_ols(formula: str, df: pd.DataFrame, cluster: str | None = None):
     return model.fit(cov_type="cluster", cov_kwds={"groups": df[cluster]})
 
 
-def _design(model) -> pd.DataFrame:
+def _design(model):
     return pd.DataFrame(model.model.exog, columns=model.model.exog_names)
 
 
-def coef_table_ols(model, interpretacije: dict[str, str] | None = None) -> pd.DataFrame:
-    """Tabela iz navodil: β, standardiziran β, SE, t, p (+ 95 % IZ in učinek v %).
-
-    Standardiziran β = β · sd(x) / sd(y): sprememba Y v standardnih odklonih,
-    če se x poveča za en standardni odklon. Za dummy spremenljivke je manj
-    smiseln, a omogoča grobo primerjavo velikosti učinkov.
-
-    Ker je Y = log(čakanje + 1), je učinek v % = 100 · (e^β − 1):
-    odstotna sprememba (čakanja + 1 h) ob povečanju x za 1 enoto.
-    """
+def coef_table_ols(model, interpretacije=None):
     X = _design(model)
     y_sd = np.std(model.model.endog, ddof=1)
     ci = model.conf_int(ALPHA)
@@ -63,8 +51,7 @@ def coef_table_ols(model, interpretacije: dict[str, str] | None = None) -> pd.Da
     return table
 
 
-def fit_stats_ols(model) -> pd.Series:
-    """Kazalniki prileganja celotnega modela."""
+def fit_stats_ols(model):
     resid = model.resid
     return pd.Series(
         {
@@ -82,8 +69,7 @@ def fit_stats_ols(model) -> pd.Series:
     )
 
 
-def vif_table(model) -> pd.DataFrame:
-    """VIF za vsak prediktor (brez konstante). VIF > 5 = zmerna, > 10 = močna kolinearnost."""
+def vif_table(model):
     X = _design(model)
     cols = [c for c in X.columns if c != "Intercept"]
     if len(cols) < 2:
@@ -92,8 +78,7 @@ def vif_table(model) -> pd.DataFrame:
     return pd.DataFrame({"VIF": vifs}, index=pd.Index(cols, name="Spremenljivka"))
 
 
-def assumptions_ols(model) -> pd.DataFrame:
-    """Preverjanje predpostavk linearne regresije v eni tabeli."""
+def assumptions_ols(model):
     resid = model.resid
     X = model.model.exog
     n = int(model.nobs)
@@ -108,25 +93,24 @@ def assumptions_ols(model) -> pd.DataFrame:
 
     rows = [
         ("Linearnost", "Rainbow test", rainbow_f, rainbow_p, rainbow_p >= ALPHA,
-         "p ≥ 0,05 → linearna oblika ustrezna"),
+         "p >= 0,05 -> linearna oblika ustrezna"),
         ("Normalnost ostankov", "Shapiro-Wilk", shapiro_w, shapiro_p, shapiro_p >= ALPHA,
-         "p ≥ 0,05 → ostanki normalni"),
+         "p >= 0,05 -> ostanki normalni"),
         ("Homoskedastičnost", "Breusch-Pagan", bp_lm, bp_p, bp_p >= ALPHA,
-         "p ≥ 0,05 → konstantna varianca"),
+         "p >= 0,05 -> konstantna varianca"),
         ("Neodvisnost ostankov", "Durbin-Watson", dw, np.nan, 1.5 <= dw <= 2.5,
-         "1,5–2,5 → ni avtokorelacije"),
+         "1,5-2,5 -> ni avtokorelacije"),
         ("Multikolinearnost", "max VIF", max_vif, np.nan, max_vif < 5,
-         "VIF < 5 → ni problematične kolinearnosti"),
+         "VIF < 5 -> ni problematične kolinearnosti"),
         ("Vplivne točke", "Cook D > 4/n", n_influential, np.nan, n_influential <= 0.05 * n,
-         f"≤ 5 % opazovanj ({int(0.05 * n)}) → sprejemljivo"),
+         f"<= 5 % opazovanj ({int(0.05 * n)}) -> sprejemljivo"),
     ]
     table = pd.DataFrame(rows, columns=["Predpostavka", "Test", "Statistika", "p", "ok", "Kriterij"])
-    table["Izpolnjena"] = np.where(table.pop("ok"), "✅", "⚠️")
+    table["Izpolnjena"] = np.where(table.pop("ok"), "da", "ne")
     return table.set_index("Predpostavka")
 
 
-def plot_diagnostics_ols(model, title: str = ""):
-    """Štirje diagnostični grafi: ostanki, Q-Q, scale-location, Cookova razdalja."""
+def plot_diagnostics_ols(model, title=""):
     fitted = model.fittedvalues
     resid = model.resid
     influence = model.get_influence()
@@ -158,15 +142,14 @@ def plot_diagnostics_ols(model, title: str = ""):
     ax.set(title="Cookova razdalja", xlabel="Opazovanje", ylabel="Cook D")
     ax.legend()
 
-    fig.suptitle(f"Diagnostika predpostavk – {title}" if title else "Diagnostika predpostavk")
+    fig.suptitle(f"Diagnostika predpostavk - {title}" if title else "Diagnostika predpostavk")
     fig.tight_layout()
     return fig
 
 
 # Logistična regresija
 
-def fit_logit(formula: str, df: pd.DataFrame, cluster: str | None = None):
-    """Binarna logistična regresija (Y = 0/1)."""
+def fit_logit(formula, df, cluster=None):
     model = smf.logit(formula, data=df)
 
     if cluster is None:
@@ -175,12 +158,7 @@ def fit_logit(formula: str, df: pd.DataFrame, cluster: str | None = None):
     return model.fit(disp=0, cov_type="cluster", cov_kwds={"groups": df[cluster]})
 
 
-def coef_table_logit(model, interpretacije: dict[str, str] | None = None) -> pd.DataFrame:
-    """Tabela iz navodil: β, razmerje obetov (OR = e^β), SE, Wald, p (+ 95 % IZ za OR).
-
-    OR > 1: prediktor poveča obete za izid (Y = 1), OR < 1: jih zmanjša.
-    Wald = (β / SE)², porazdeljen po χ² z 1 df.
-    """
+def coef_table_logit(model, interpretacije=None):
     ci = np.exp(model.conf_int(ALPHA))
     table = pd.DataFrame(
         {
@@ -199,7 +177,7 @@ def coef_table_logit(model, interpretacije: dict[str, str] | None = None) -> pd.
     return table
 
 
-def _classification_metrics(y: np.ndarray, p: np.ndarray) -> dict[str, float]:
+def _classification_metrics(y, p):
     return {
         "AUC": roc_auc_score(y, p) if len(np.unique(y)) > 1 else np.nan,
         "Točnost": np.mean((p >= 0.5) == y),
@@ -207,8 +185,7 @@ def _classification_metrics(y: np.ndarray, p: np.ndarray) -> dict[str, float]:
     }
 
 
-def fit_stats_logit(model) -> pd.Series:
-    """Kazalniki prileganja: McFadden pseudo-R², AIC, BIC, LR test, AUC, točnost, Brier."""
+def fit_stats_logit(model):
     y = model.model.endog
     p = model.predict()
     return pd.Series(
@@ -225,8 +202,7 @@ def fit_stats_logit(model) -> pd.Series:
     )
 
 
-def hosmer_lemeshow(y: np.ndarray, p: np.ndarray, groups: int = 10) -> tuple[float, float]:
-    """Hosmer-Lemeshow test prileganja: p ≥ 0,05 -> napovedane verjetnosti se ujemajo z dejanskimi."""
+def hosmer_lemeshow(y, p, groups=10):
     data = pd.DataFrame({"y": y, "p": p})
     data["g"] = pd.qcut(data["p"].rank(method="first"), groups, labels=False)
     agg = data.groupby("g").agg(obs=("y", "sum"), exp=("p", "sum"), n=("y", "size"))
@@ -234,12 +210,7 @@ def hosmer_lemeshow(y: np.ndarray, p: np.ndarray, groups: int = 10) -> tuple[flo
     return hl, 1 - stats.chi2.cdf(hl, groups - 2)
 
 
-def box_tidwell(formula: str, df: pd.DataFrame, continuous: list[str]) -> pd.DataFrame:
-    """Box-Tidwell test linearnosti logita: doda člen x·ln(x) za vsako zvezno spremenljivko.
-
-    Neznačilen člen (p ≥ 0,05) -> povezava med x in logitom je linearna.
-    x je premaknjen za +1, ker ln(0) ni definiran.
-    """
+def box_tidwell(formula, df, continuous):
     data = df.copy()
     terms = []
     for col in continuous:
@@ -248,13 +219,12 @@ def box_tidwell(formula: str, df: pd.DataFrame, continuous: list[str]) -> pd.Dat
         terms.append(f"bt_{col}")
     model = smf.logit(f"{formula} + {' + '.join(terms)}", data=data).fit(disp=0)
     return pd.DataFrame(
-        {"β (x·ln x)": model.params[terms].values, "p": model.pvalues[terms].values},
+        {"β (x*ln x)": model.params[terms].values, "p": model.pvalues[terms].values},
         index=pd.Index(continuous, name="Spremenljivka"),
     )
 
 
-def assumptions_logit(model, formula: str, df: pd.DataFrame, continuous: list[str]) -> pd.DataFrame:
-    """Preverjanje predpostavk logistične regresije v eni tabeli."""
+def assumptions_logit(model, formula, df, continuous):
     y = model.model.endog
     n = int(model.nobs)
     k = int(model.df_model)
@@ -269,41 +239,35 @@ def assumptions_logit(model, formula: str, df: pd.DataFrame, continuous: list[st
 
     rows = [
         ("Linearnost logita", "Box-Tidwell (min p)", bt["p"].min(), bt["p"].min(), bt["p"].min() >= ALPHA,
-         "p ≥ 0,05 → linearna povezava x z logitom"),
+         "p >= 0,05 -> linearna povezava x z logitom"),
         ("Prileganje modela", "Hosmer-Lemeshow", hl, hl_p, hl_p >= ALPHA,
-         "p ≥ 0,05 → napovedi se ujemajo z opazovanji"),
+         "p >= 0,05 -> napovedi se ujemajo z opazovanji"),
         ("Velikost vzorca", "EPV (dogodki / prediktor)", epv, np.nan, epv >= 10,
-         f"≥ 10 (manjši razred = {events})"),
+         f">= 10 (manjši razred = {events})"),
         ("Multikolinearnost", "max VIF", max_vif, np.nan, max_vif < 5,
-         "VIF < 5 → ni problematične kolinearnosti"),
+         "VIF < 5 -> ni problematične kolinearnosti"),
         ("Vplivne točke", "Cook D > 4/n", n_influential, np.nan, cooks.max() < 1,
          f"max Cook D = {cooks.max():.3f} < 1"),
         ("Neodvisnost opazovanj", "zasnova", np.nan, np.nan, False,
-         "koraki iste iteracije → preverjeno s cluster-robustnimi SE"),
+         "koraki iste iteracije -> preverjeno s cluster-robustnimi SE"),
     ]
     table = pd.DataFrame(rows, columns=["Predpostavka", "Test", "Statistika", "p", "ok", "Kriterij"])
-    table["Izpolnjena"] = np.where(table.pop("ok"), "✅", "⚠️")
+    table["Izpolnjena"] = np.where(table.pop("ok"), "da", "ne")
     return table.set_index("Predpostavka")
 
 
 # Ordinalna regresija
 
-def fit_ordinal(formula: str, df: pd.DataFrame):
-    """Ordinalna logistična regresija (proportional odds). Konstanto nadomestijo pragovi."""
+def fit_ordinal(formula, df):
     model = OrderedModel.from_formula(formula, data=df, distr="logit")
     return model.fit(method="bfgs", disp=0, maxiter=1000)
 
 
-def _n_thresholds(model) -> int:
+def _n_thresholds(model):
     return model.model.k_levels - 1
 
 
-def coef_table_ordinal(model, interpretacije: dict[str, str] | None = None) -> pd.DataFrame:
-    """Tabela iz navodil: β, SE, p (+ OR = e^β in 95 % IZ).
-
-    β > 0: višja vrednost prediktorja -> večja verjetnost višje kategorije Y.
-    OR = kolikokrat se povečajo obeti za višjo kategorijo (enako za vse pragove).
-    """
+def coef_table_ordinal(model, interpretacije=None):
     n_thr = _n_thresholds(model)
     params, bse, pvalues = model.params[:-n_thr], model.bse[:-n_thr], model.pvalues[:-n_thr]
     ci = model.conf_int(ALPHA).iloc[:-n_thr]
@@ -323,22 +287,20 @@ def coef_table_ordinal(model, interpretacije: dict[str, str] | None = None) -> p
     return table
 
 
-def thresholds_ordinal(model) -> pd.Series:
-    """Pragovi (cut-points) na logit lestvici. statsmodels jih hrani kot prvi prag + log razlik."""
+def thresholds_ordinal(model):
     n_thr = _n_thresholds(model)
     thr = model.model.transform_threshold_params(model.params)[1:-1]
     labels = model.params.index[-n_thr:]
     return pd.Series(thr, index=labels, name="Prag (logit)")
 
 
-def _ordinal_null_llf(y_codes: np.ndarray) -> float:
+def _ordinal_null_llf(y_codes):
     counts = np.bincount(y_codes)
     counts = counts[counts > 0]
     return float(np.sum(counts * np.log(counts / counts.sum())))
 
 
-def fit_stats_ordinal(model) -> pd.Series:
-    """Kazalniki prileganja: McFadden pseudo-R², LR test, AIC, BIC, točnost, MAE razredov."""
+def fit_stats_ordinal(model):
     y = model.model.endog.astype(int)
     probs = model.predict()
     pred = probs.argmax(axis=1)
@@ -360,12 +322,7 @@ def fit_stats_ordinal(model) -> pd.Series:
     )
 
 
-def proportional_odds_test(formula: str, df: pd.DataFrame) -> pd.DataFrame:
-    """Preverjanje predpostavke sorazmernih obetov (po zgledu Brantovega testa).
-
-    Za vsak prag j ocenimo ločen binarni logit P(Y > j). Če predpostavka drži,
-    so koeficienti pri vseh pragovih približno enaki. Razliko testiramo z z-testom.
-    """
+def proportional_odds_test(formula, df):
     y_name, rhs = (part.strip() for part in formula.split("~"))
     codes = df[y_name].cat.codes
     levels = list(df[y_name].cat.categories)
@@ -382,13 +339,12 @@ def proportional_odds_test(formula: str, df: pd.DataFrame) -> pd.DataFrame:
     diff = (first.params - last.params).drop("Intercept")
     se = np.sqrt(first.bse**2 + last.bse**2).drop("Intercept")
     table["p (razlika)"] = 2 * (1 - stats.norm.cdf(np.abs(diff / se)))
-    table["Izpolnjena"] = np.where(table["p (razlika)"] >= ALPHA, "✅", "⚠️")
+    table["Izpolnjena"] = np.where(table["p (razlika)"] >= ALPHA, "da", "ne")
     table.index.name = "Spremenljivka"
     return table
 
 
-def assumptions_ordinal(model, formula: str, df: pd.DataFrame) -> pd.DataFrame:
-    """Preverjanje predpostavk ordinalne regresije v eni tabeli."""
+def assumptions_ordinal(model, formula, df):
     y = model.model.endog.astype(int)
     k = len(model.params) - _n_thresholds(model)
     smallest = int(np.bincount(y).min())
@@ -398,36 +354,30 @@ def assumptions_ordinal(model, formula: str, df: pd.DataFrame) -> pd.DataFrame:
 
     rows = [
         ("Sorazmerni obeti", "Brant-like (min p)", po["p (razlika)"].min(), po["p (razlika)"].min(),
-         po["p (razlika)"].min() >= ALPHA, "p ≥ 0,05 → enak učinek pri vseh pragovih"),
+         po["p (razlika)"].min() >= ALPHA, "p >= 0,05 -> enak učinek pri vseh pragovih"),
         ("Velikost vzorca", "najmanjša kategorija / prediktor", smallest / k, np.nan, smallest / k >= 10,
-         f"≥ 10 (najmanjša kategorija = {smallest})"),
+         f">= 10 (najmanjša kategorija = {smallest})"),
         ("Multikolinearnost", "max VIF", max_vif, np.nan, max_vif < 5,
-         "VIF < 5 → ni problematične kolinearnosti"),
+         "VIF < 5 -> ni problematične kolinearnosti"),
         ("Ordinalnost Y", "zasnova", np.nan, np.nan, True,
-         "Brez < Zmerno < Visoko – naraven vrstni red"),
+         "Brez < Zmerno < Visoko - naraven vrstni red"),
         ("Neodvisnost opazovanj", "zasnova", np.nan, np.nan, False,
          "koraki iste iteracije so lahko odvisni"),
     ]
     table = pd.DataFrame(rows, columns=["Predpostavka", "Test", "Statistika", "p", "ok", "Kriterij"])
-    table["Izpolnjena"] = np.where(table.pop("ok"), "✅", "⚠️")
+    table["Izpolnjena"] = np.where(table.pop("ok"), "da", "ne")
     return table.set_index("Predpostavka")
 
 
-# Križna validacija (vsi tipi modelov)
+# Krizna validacija
 
-def _folds(df: pd.DataFrame, k: int, seed: int, stratify: str | None = None):
+def _folds(df, k, seed, stratify=None):
     if stratify is not None:
         return StratifiedKFold(n_splits=k, shuffle=True, random_state=seed).split(df, df[stratify])
     return KFold(n_splits=k, shuffle=True, random_state=seed).split(df)
 
 
-def cross_validate(kind: str, formula: str, df: pd.DataFrame, k: int = 10, seed: int = SEED) -> pd.DataFrame:
-    """k-fold CV za 'ols', 'logit' ali 'ordinal'. Vrne metrike na testnem delu za vsak fold.
-
-    - ols:     R², RMSE, MAE
-    - logit:   AUC, točnost, Brier (stratificirani foldi -> oba razreda v vsakem foldu)
-    - ordinal: točnost, MAE razredov (stratificirani foldi)
-    """
+def cross_validate(kind, formula, df, k=10, seed=SEED):
     y_name = formula.split("~")[0].strip()
     stratify = None if kind == "ols" else y_name
     oof = pd.Series(np.nan, index=df.index)
@@ -462,8 +412,7 @@ def cross_validate(kind: str, formula: str, df: pd.DataFrame, k: int = 10, seed:
 
     result = pd.DataFrame(rows).set_index("fold")
     result.attrs["oof"] = oof
-    # Metrike na združenih out-of-fold napovedih: stabilnejše od povprečja po foldih,
-    # ker ima posamezen testni fold le ~19 vrstic.
+    # R2 po foldih zelo niha (fold ima samo ~19 vrstic), zato racunam se R2 na vseh napovedih skupaj
     if kind == "ols":
         y_all = df[y_name]
         result.attrs["R² (OOF)"] = 1 - np.sum((y_all - oof) ** 2) / np.sum((y_all - y_all.mean()) ** 2)
@@ -472,8 +421,7 @@ def cross_validate(kind: str, formula: str, df: pd.DataFrame, k: int = 10, seed:
     return result
 
 
-def cv_summary(cv: pd.DataFrame) -> pd.Series:
-    """Povprečje ± SD metrik čez folde (+ metrika na združenih out-of-fold napovedih)."""
+def cv_summary(cv):
     out = {f"{m} (CV)": f"{cv[m].mean():.3f} ± {cv[m].std(ddof=1):.3f}" for m in cv.columns}
     for key in ("R² (OOF)", "AUC (OOF)"):
         if key in cv.attrs:
@@ -481,8 +429,7 @@ def cv_summary(cv: pd.DataFrame) -> pd.Series:
     return pd.Series(out)
 
 
-def plot_cv_boxplots(cvs: dict[str, pd.DataFrame], metrics: list[str], title: str):
-    """Boxplot metrik iz 10-fold CV, ena podslika na metriko."""
+def plot_cv_boxplots(cvs, metrics, title):
     fig, axes = plt.subplots(1, len(metrics), figsize=(4.2 * len(metrics), 4.2), squeeze=False)
     for ax, metric in zip(axes[0], metrics):
         names = [n for n, cv in cvs.items() if metric in cv.columns]
@@ -493,10 +440,9 @@ def plot_cv_boxplots(cvs: dict[str, pd.DataFrame], metrics: list[str], title: st
     return fig
 
 
-# Grafi za izbrani model
+# Grafi
 
-def plot_actual_vs_predicted(model, title: str = "", back_transform: bool = False):
-    """Dejanske vs. napovedane vrednosti. back_transform=True -> ure (e^y − 1)."""
+def plot_actual_vs_predicted(model, title="", back_transform=False):
     y = np.asarray(model.model.endog)
     y_hat = np.asarray(model.fittedvalues)
     label = "log(čakanje + 1)"
@@ -506,15 +452,14 @@ def plot_actual_vs_predicted(model, title: str = "", back_transform: bool = Fals
     ax.scatter(y_hat, y, alpha=0.6)
     lim = [min(y.min(), y_hat.min()), max(y.max(), y_hat.max())]
     ax.plot(lim, lim, color="C3", ls="--", label="Popolna napoved (y = ŷ)")
-    ax.set(title=f"Dejanske vs. napovedane vrednosti – {title}", xlabel=f"Napovedano: {label}",
+    ax.set(title=f"Dejanske vs. napovedane vrednosti - {title}", xlabel=f"Napovedano: {label}",
            ylabel=f"Dejansko: {label}")
     ax.legend()
     fig.tight_layout()
     return fig
 
 
-def plot_coefficients(table: pd.DataFrame, value: str = "β (std)", title: str = ""):
-    """Coefficient plot: standardizirani β z 95 % IZ, razvrščeni po velikosti vpliva."""
+def plot_coefficients(table, value="β (std)", title=""):
     t = table.drop(index="Intercept", errors="ignore").copy()
     if value == "β (std)":
         scale = t["β (std)"] / t["β"]
@@ -529,8 +474,8 @@ def plot_coefficients(table: pd.DataFrame, value: str = "β (std)", title: str =
     ax.errorbar(t[value], t.index, xerr=[t[value] - t["lo"], t["hi"] - t[value]], fmt="none",
                 ecolor="black", capsize=3)
     ax.axvline(0, color="grey", lw=1)
-    ax.set(title=f"Pomembnost spremenljivk – {title}", xlabel=f"{value} (95 % IZ)", ylabel="Spremenljivka")
-    ax.text(0.99, 0.01, "siva = neznačilno (p ≥ 0,05)", transform=ax.transAxes, ha="right",
+    ax.set(title=f"Pomembnost spremenljivk - {title}", xlabel=f"{value} (95 % IZ)", ylabel="Spremenljivka")
+    ax.text(0.99, 0.01, "siva = neznačilno (p >= 0,05)", transform=ax.transAxes, ha="right",
             va="bottom", fontsize=8, color="grey")
     fig.tight_layout()
     return fig

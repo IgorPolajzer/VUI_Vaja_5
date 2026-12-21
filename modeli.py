@@ -15,6 +15,13 @@ ALPHA = 0.05
 SEED = 42
 
 
+def label_point(ax, x, y, text, dx=6, dy=0, ha="left", fontsize=8):
+    """Pikica in številka z vrednostjo (enak slog kot pri grafu CV povprečij)."""
+    ax.plot(x, y, "o", color="black", ms=4, zorder=5)
+    ax.annotate(text, (x, y), xytext=(dx, dy), textcoords="offset points", va="center", ha=ha,
+                fontsize=fontsize, zorder=6, bbox=dict(boxstyle="round,pad=0.2", fc="white", ec="none", alpha=0.8))
+
+
 def fit_ols(formula, df, cluster=None):
     model = smf.ols(formula, data=df)
 
@@ -88,22 +95,33 @@ def assumptions_ols(model):
     bp_lm, bp_p, _, _ = het_breuschpagan(resid, X)
     dw = durbin_watson(resid)
     max_vif = vif_table(model)["VIF"].max()
-    cooks = model.get_influence().cooks_distance[0]
+    influence = model.get_influence()
+    # studentizirani ostanki: |r| > 3 je osamelec v y
+    n_outliers = int((np.abs(influence.resid_studentized_external) > 3).sum())
+    # vzvod: h > 2p/n je nenavadna kombinacija x
+    p_params = len(model.params)
+    n_leverage = int((influence.hat_matrix_diag > 2 * p_params / n).sum())
+    cooks = influence.cooks_distance[0]
     n_influential = int((cooks > 4 / n).sum())
+    limit = int(0.05 * n)
 
     rows = [
-        ("Linearnost", "Rainbow test", rainbow_f, rainbow_p, rainbow_p >= ALPHA,
+        ("Linearnost povprečnega odziva", "Rainbow test", rainbow_f, rainbow_p, rainbow_p >= ALPHA,
          "p >= 0,05 -> linearna oblika ustrezna"),
-        ("Normalnost ostankov", "Shapiro-Wilk", shapiro_w, shapiro_p, shapiro_p >= ALPHA,
-         "p >= 0,05 -> ostanki normalni"),
-        ("Homoskedastičnost", "Breusch-Pagan", bp_lm, bp_p, bp_p >= ALPHA,
+        ("Konstantna varianca napak", "Breusch-Pagan", bp_lm, bp_p, bp_p >= ALPHA,
          "p >= 0,05 -> konstantna varianca"),
-        ("Neodvisnost ostankov", "Durbin-Watson", dw, np.nan, 1.5 <= dw <= 2.5,
+        ("Neodvisnost napak", "Durbin-Watson", dw, np.nan, 1.5 <= dw <= 2.5,
          "1,5-2,5 -> ni avtokorelacije"),
-        ("Multikolinearnost", "max VIF", max_vif, np.nan, max_vif < 5,
+        ("Približna normalnost napak", "Shapiro-Wilk", shapiro_w, shapiro_p, shapiro_p >= ALPHA,
+         "p >= 0,05 -> ostanki normalni"),
+        ("Kolinearnost", "max VIF", max_vif, np.nan, max_vif < 5,
          "VIF < 5 -> ni problematične kolinearnosti"),
-        ("Vplivne točke", "Cook D > 4/n", n_influential, np.nan, n_influential <= 0.05 * n,
-         f"<= 5 % opazovanj ({int(0.05 * n)}) -> sprejemljivo"),
+        ("Vplivne točke: studentizirani ostanki", "|r| > 3", n_outliers, np.nan, n_outliers <= limit,
+         f"<= 5 % opazovanj ({limit}) -> sprejemljivo"),
+        ("Vplivne točke: vzvod", f"h > 2p/n = {2 * p_params / n:.3f}", n_leverage, np.nan, n_leverage <= limit,
+         f"<= 5 % opazovanj ({limit}) -> sprejemljivo"),
+        ("Vplivne točke: Cook", "Cook D > 4/n", n_influential, np.nan, n_influential <= limit,
+         f"<= 5 % opazovanj ({limit}) -> sprejemljivo"),
     ]
     table = pd.DataFrame(rows, columns=["Predpostavka", "Test", "Statistika", "p", "ok", "Kriterij"])
     table["Izpolnjena"] = np.where(table.pop("ok"), "da", "ne")
@@ -433,7 +451,11 @@ def plot_cv_boxplots(cvs, metrics, title):
     fig, axes = plt.subplots(1, len(metrics), figsize=(4.2 * len(metrics), 4.2), squeeze=False)
     for ax, metric in zip(axes[0], metrics):
         names = [n for n, cv in cvs.items() if metric in cv.columns]
-        ax.boxplot([cvs[n][metric] for n in names], tick_labels=names)
+        data = [cvs[n][metric] for n in names]
+        ax.boxplot(data, tick_labels=names)
+        # pikica in vrednost mediane za vsak model
+        for pos, d in enumerate(data, start=1):
+            label_point(ax, pos, np.median(d), f"{np.median(d):.3f}", dx=0, dy=9, ha="center")
         ax.set(title=metric, xlabel="Model", ylabel=metric)
     fig.suptitle(title)
     fig.tight_layout()

@@ -157,12 +157,16 @@ Pozitivna napaka pomeni, da je model podcenil, negativna pa, da je precenil. Ve�
 
 | Predpostavka | Test / mera | Kaj preverja | Rezultat |
 |---|---|---|---|
-| Linearnost | Rainbow test | ali se premica na sredini podatkov prilega enako kot na vseh | izpolnjena (p > 0,05) |
-| Normalnost napak napovedi | Shapiro-Wilk, Q-Q graf | H0: napake napovedi so normalne | **ni** izpolnjena (p < 0,001) |
-| Homoskedastičnost | Breusch-Pagan, scale-location graf | H0: varianca napak napovedi je konstantna | izpolnjena (p ≈ 0,6) |
-| Neodvisnost napak napovedi | Durbin-Watson | avtokorelacija zaporednih napak napovedi | izpolnjena (1,88-2,00) |
-| Multikolinearnost | VIF | koliko je prediktor pojasnjen z ostalimi prediktorji | M1, M2 ok; M3 VIF = 8 |
-| Vplivne točke | Cookova razdalja | koliko bi se model spremenil, če točko odstranimo | 11-14 točk nad 4/n, vse D < 0,1 |
+| Linearnost povprečnega odziva | Rainbow test | ali se premica na sredini podatkov prilega enako kot na vseh | izpolnjena (p > 0,05) |
+| Konstantna varianca napak | Breusch-Pagan, scale-location graf | H0: varianca napak napovedi je konstantna | izpolnjena (p ≈ 0,6) |
+| Neodvisnost napak | Durbin-Watson | avtokorelacija zaporednih napak napovedi | izpolnjena (1,88-2,00) |
+| Približna normalnost napak | Shapiro-Wilk, Q-Q graf | H0: napake napovedi so normalne | **ni** izpolnjena (p < 0,001) |
+| Kolinearnost | VIF | koliko je prediktor pojasnjen z ostalimi prediktorji | M1, M2 ok; M3 VIF = 8 |
+| Vplivne točke: studentizirani ostanki | \|r\| > 3 | osamelci v Y (nenavadno velika napaka napovedi) | 4-5 točk, izpolnjena |
+| Vplivne točke: vzvod | h > 2p/n | nenavadne kombinacije X | M1 17 točk (ne), M2 9, M3 3 (da) |
+| Vplivne točke: Cook | D > 4/n | koliko bi se model spremenil, če točko odstranimo | 11-14 točk nad 4/n, vse D < 0,1 |
+
+Vrstni red in imena predpostavk sledijo prosojnici s predavanj.
 
 Opisi testov so povzeti po uradni dokumentaciji statsmodels in SciPy.
 
@@ -245,7 +249,13 @@ Na Q-Q grafu točke na sredini približno sledijo diagonali, na repih pa odstopa
 
 #### 6. Vplivne točke
 
-**Pomen:** model ni odvisen od posameznih opazovanj.
+**Pomen:** model ni odvisen od posameznih opazovanj. Preverjamo s tremi merami: studentizirani ostanki (osamelci v Y), vzvod (osamelci v X) in Cookova razdalja (oboje skupaj).
+
+**Mera - studentizirani ostanki** ([`OLSInfluence.resid_studentized_external`](https://www.statsmodels.org/stable/generated/statsmodels.stats.outliers_influence.OLSInfluence.resid_studentized_external.html)): napaka napovedi, deljena z njeno ocenjeno standardno napako, pri čemer je model ocenjen brez te točke. Vrednost se bere kot "koliko SD je točka od napovedi". |r| > 3 pomeni osamelec - korak, ki ga model zelo slabo napove.
+
+**Mera - vzvod** ([`OLSInfluence.hat_matrix_diag`](https://www.statsmodels.org/stable/generated/statsmodels.stats.outliers_influence.OLSInfluence.hat_matrix_diag.html)): h meri, kako daleč so vrednosti X te točke od ostalih (Y se ne upošteva). Povprečni h je p/n (p = število parametrov z interceptom), meja 2p/n pa označi točke z vsaj dvakrat večjim vzvodom od povprečja. Točka z velikim vzvodom lahko "vleče" premico, ni pa nujno vplivna, če leži blizu premice.
+
+**Pri nas (studentizirani ostanki in vzvod):** |r| > 3 imajo 4-5 koraki, to so kratki koraki z zelo dolgim čakanjem (npr. 72-96 h). Vzvod: pri M1 je nad mejo 17 točk, ker ima M1 en sam prediktor (trajanje), zato so vsi zelo kratki in zelo dolgi koraki "nenavadni". Pri M2 in M3 je meja višja (več parametrov), nad njo je 9 oziroma 3 točke. Največji h je 0,07-0,20, kar ni ekstremno.
 
 **Mera - Cookova razdalja** ([`OLSInfluence.cooks_distance`](https://www.statsmodels.org/stable/generated/statsmodels.stats.outliers_influence.OLSInfluence.cooks_distance.html)): meri, koliko bi se spremenile napovedi (vsi koeficienti hkrati), če bi to opazovanje odstranili iz modela. Združuje velikost napake napovedi in vzvod (leverage - kako nenavadne so vrednosti X te točke). Ni statistični test; meja 4/n je pogosto pravilo, D > 1 pa velja za zelo vplivno točko.
 
@@ -688,6 +698,8 @@ Stolpični graf prikazuje povprečje CV metrike ± SD za vsak tip modela.
 ## Pogosta vprašanja na zagovoru
 
 **Zakaj OLS?** Je standardna metoda za linearno regresijo z zvezno ciljno spremenljivko. Ob izpolnjenih predpostavkah daje najboljše nepristranske linearne ocene (Gauss-Markov), koeficienti so enostavni za interpretacijo.
+
+**Zakaj lahko uporabimo linearno regresijo, če normalnost ni izpolnjena?** Za nepristranske koeficiente (Gauss-Markov) normalnost ni potrebna, potrebne so linearnost, homoskedastičnost in neodvisnost, ki so izpolnjene. Normalnost vpliva le na točnost p-vrednosti, ki pa so pri n = 189 zaradi CLT približno pravilne. Zaradi 55 % ničel linearni model ni idealen, zato ga dopolnjujeta logistični in ordinalni model.
 
 **Kaj je razlika med R² in prilagojenim R²?** R² vedno naraste z dodajanjem prediktorjev. Prilagojeni R² ga kaznuje s številom prediktorjev in se lahko tudi zmanjša, če nova spremenljivka ne prinese dovolj.
 

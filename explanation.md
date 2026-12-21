@@ -2,13 +2,12 @@
 
 Dokument sledi poglavjem v `naloga05.ipynb`. Pri vsakem poglavju je razloženo, kaj se dogaja v kodi, kaj pomenijo rezultati in kaj lahko vprašajo na zagovoru.
 
-**Na kratko o celotni nalogi:** imamo proces razvoja programske opreme (9 korakov × 21 iteracij = 189 vrstic). Iščemo, kaj vpliva na dve vrsti izgub (muda): **čakanje** in **napake**. Zgradili smo 6 modelov treh tipov:
+**Na kratko o celotni nalogi:** imamo proces razvoja programske opreme (9 korakov × 21 iteracij = 189 vrstic). Iščemo, kaj vpliva na dve vrsti izgub (muda): **čakanje** in **napake**. Zgradili smo 5 modelov dveh tipov:
 
 | Tip | Ciljna spremenljivka (Y) | Modeli |
 |---|---|---|
 | Linearna regresija | `log_waiting` - koliko čakanja (zvezno) | M1, M2, M3 |
 | Logistična regresija | `has_errors_bin` - ali ima korak napako (0/1) | M4, M5 |
-| Ordinalna regresija | `waiting_level` - stopnja čakanja (Brez < Zmerno < Visoko) | M6 |
 
 Najboljši model je **M2** (linearni): `log_waiting ~ log_duration + errors + C(activity_type)`.
 
@@ -30,7 +29,7 @@ Uporabljene knjižnice: `pandas` (tabele), `statsmodels` (regresijski modeli in 
    - `total = duration + waiting` (pretočni čas koraka),
    - `log_duration`, `log_waiting` = log(x + 1),
    - `has_errors_bin` = 1, če je napak > 0,
-   - `waiting_share` = waiting / total in iz tega `waiting_level` (Brez / Zmerno / Visoko),
+   - `waiting_share` = waiting / total,
    - `phase` = koraki 1-3 zgodnja faza, 4-6 izvajanje, 7-9 zaključna faza,
    - `role_group` = Poslovne (vodja, stranka) ali Izvedbene (vsi ostali),
    - `z_*` = standardizirane vrednosti (povprečje 0, SD 1).
@@ -76,11 +75,8 @@ Po logaritmiranju asimetrija pri čakanju pade s približno 4,8 na 1,5. Ni pa po
 ### 1.4 Ciljne spremenljivke
 
 - `has_errors_bin`: 64 korakov brez napak, 125 z napako. Razreda nista popolnoma uravnotežena, a dovolj, da logistična regresija deluje.
-- `waiting_level`: Brez 104, Zmerno 45, Visoko 40. Meje: 0 % čakanja = Brez, do 25 % deleža čakanja v času koraka = Zmerno, nad 25 % = Visoko.
 
-**Zakaj delež in ne ure?** Delež pove, kolikšen del časa koraka je izguba, ne glede na to, ali je korak dolg ali kratek. 25 % je naša odločitev (smiselna meja, da sta zgornji kategoriji približno enako veliki).
-
-**Zakaj preverjamo uravnoteženost?** Če bi bila ena kategorija zelo majhna (npr. 5 primerov), model ne bi imel dovolj podatkov, da se je nauči, in bi jo kar ignoriral. Za primerjavo je pomembno tudi, da najpogostejša kategorija predstavlja 104/189 = 55 % - to je točnost, ki bi jo dobili brez modela (vedno ugibaj "Brez").
+**Zakaj preverjamo uravnoteženost?** Če bi bila ena kategorija zelo majhna (npr. 5 primerov), model ne bi imel dovolj podatkov, da se je nauči, in bi jo kar ignoriral. Za primerjavo je pomembno tudi, da najpogostejši razred predstavlja 125/189 = 66 % - to je točnost, ki bi jo dobili brez modela (vedno ugibaj "z napako").
 
 ### 1.5 Korelacije med številskimi spremenljivkami
 
@@ -110,7 +106,6 @@ Spearmanova korelacija med `log_waiting`, `log_duration`, `errors` in `step_no`.
 
 - **M2 (linearni):** β0 = -0,612 je napovedani `log_waiting` za VA korak s trajanjem 0 h in 0 napakami. Nazaj v ure: e^-0,612 - 1 ≈ -0,46 h, torej negativno čakanje, kar nima smisla. Korak s trajanjem 0 h v praksi ne obstaja, zato je intercept ekstrapolacija izven podatkov in ga ne interpretiramo - samo "postavi premico na pravo višino".
 - **M5 (logistični):** β0 = 0,953 je logit za VA korak s trajanjem 0 in čakanjem 0. V verjetnost: p = 1 / (1 + e^-0,953) ≈ 0,72. To je izhodišče, ki ga ostali koeficienti (OR) povečujejo ali zmanjšujejo.
-- **M6 (ordinalni):** intercepta ni. Njegovo vlogo prevzameta pragova (0,232 in 1,479), ki postavljata meje med kategorijami; en sam intercept bi bil s pragovi odveč, zato ga OrderedModel ne dovoli.
 
 **Zakaj ga obdržimo, čeprav pogosto ni značilen** (npr. M2: p = 0,109)? Test intercepta preverja H0: β0 = 0, torej "napoved pri vseh X = 0 je točno 0", kar ni zanimivo vprašanje. Brez intercepta bi morala premica iti skozi izhodišče (0, 0), kar bi popačilo vse ostale koeficiente. Zato značilnosti intercepta (tudi v tabelah s cluster-robustnimi SE) ne interpretiramo, pomembni so samo prediktorji.
 
@@ -354,76 +349,6 @@ Namesto tega preverimo, ali je pravilna oblika modela (linearnost logita), ali s
 
 **Pri nas:** NNVA se spremeni s p = 0,026 na **p = 0,091** in ni več značilen. Učinek NNVA na napake je torej manj zanesljiv - na zagovoru to pošteno povej. Ostali prediktorji niso bili značilni že prej.
 
-### 2.4 Ordinalni model
-
-Y je `waiting_level` z naravnim vrstnim redom Brez < Zmerno < Visoko.
-
-**Zakaj ne linearna ali multinomska regresija?**
-- linearna bi kategorije obravnavala kot števila 0, 1, 2 in predpostavila, da je razmik med njimi enak,
-- multinomska bi ignorirala vrstni red in ocenila veliko več parametrov.
-
-**Proportional odds model** (ordinalna logistična regresija): oceni **en** nabor koeficientov β in dva **praga** (θ). Model gleda kumulativne verjetnosti:
-- P(Y > Brez) - ali je vsaj nekaj čakanja,
-- P(Y > Zmerno) - ali je čakanje visoko.
-
-**Funkcija `fit_ordinal`** uporabi [`OrderedModel`](https://www.statsmodels.org/stable/generated/statsmodels.miscmodels.ordinal_model.OrderedModel.html) z logit povezavo (`distr="logit"`). Formula nima intercepta, ker njegovo vlogo prevzamejo pragovi. Model se oceni z največjim verjetjem, optimizacija pa poteka z algoritmom BFGS (`method="bfgs"`, največ 1000 iteracij). Cluster-robustnih SE za ordinalni model nismo računali.
-
-**Zakaj trajanje ni v modelu?** `waiting_level` je izračunan iz `waiting / (duration + waiting)`, torej trajanje že nastopa v Y (daljši korak pri istem čakanju pomeni manjši delež). Ko smo ga poskusili dodati, je bil koeficient pri enem pragu pozitiven in pri drugem negativen, kar krši predpostavko sorazmernih obetov.
-
-Statistike M6: pseudo-R² = 0,067, LR test p < 0,001 (model je značilen), točnost 0,598. Najpogostejša kategorija predstavlja 55 %, zato je izboljšanje skromno.
-
-#### Predpostavke ordinalne regresije - osnovni pojmi
-
-Tudi tu normalnost in homoskedastičnost napak napovedi ne veljata (Y je kategorija). Ključna predpostavka, ki je specifična za ta model, je **sorazmernost obetov**. Ostale (velikost vzorca, multikolinearnost, neodvisnost) so podobne kot pri logistični regresiji.
-
-**Kako brati p-vrednost:** enako kot pri 2.2 - p >= 0,05 pomeni, da je predpostavka izpolnjena.
-
-#### Povzetek
-
-| Predpostavka | Test / mera | Kaj preverja | M6 |
-|---|---|---|---|
-| Sorazmerni obeti | test, podoben Brantovemu | enak učinek prediktorja pri obeh pragovih | izpolnjena (min p = 0,18) |
-| Velikost vzorca | najmanjša kategorija / prediktor | dovolj primerov (>= 10) | 40 / 4 = 10 |
-| Multikolinearnost | VIF | povezanost prediktorjev (< 5) | 2,38 |
-| Ordinalnost Y | zasnova | kategorije imajo naraven vrstni red | izpolnjena |
-| Neodvisnost opazovanj | zasnova | koraki iste iteracije so lahko povezani | ne |
-
-#### 1. Sorazmerni obeti
-
-**Pomen:** učinek prediktorja je pri obeh pragovih enak (isti β). Npr. napaka poveča obete za "vsaj Zmerno namesto Brez" za enak faktor kot obete za "Visoko namesto največ Zmerno". Samo zato lahko model uporabi **en** β za vsak prediktor.
-
-**Test - podoben Brantovemu** (lastna implementacija v `proportional_odds_test`): ločeno ocenimo dva binarna logita:
-1. Y > Brez (0 = Brez, 1 = Zmerno ali Visoko),
-2. Y > Zmerno (0 = Brez ali Zmerno, 1 = Visoko).
-
-Za vsak prediktor primerjamo koeficienta iz obeh logitov z z-testom: z = (β₁ - β₂) / √(SE₁² + SE₂²). H0: koeficienta sta enaka. V tabeli predpostavk prikažemo najmanjši p.
-
-**Pri nas:** vse razlike so neznačilne (najmanjši p = 0,18 pri `role_group`), zato je predpostavka izpolnjena. Koeficienti se po predznaku in velikosti nekoliko razlikujejo (npr. NNVA -0,63 in 0,30), a pri tako majhnem vzorcu razlike niso značilne.
-
-#### 2. Velikost vzorca
-
-**Pomen:** dovolj primerov v vsaki kategoriji glede na število prediktorjev - podobno kot EPV pri logistični regresiji.
-
-**Mera:** velikost najmanjše kategorije / število prediktorjev, pravilo >= 10.
-
-**Pri nas:** najmanjša kategorija je Visoko (40 korakov), prediktorjev je 4 (`errors`, NNVA, NVA, Izvedbene), zato 40 / 4 = 10. To je ravno na meji - še en razlog, da modelu nismo dodajali več spremenljivk.
-
-#### 3. Multikolinearnost
-
-**Pomen in mera:** enako kot pri linearni regresiji (glej 2.2, točka 5). Ker je VIF odvisen samo od prediktorjev, ga izračunamo iz pomožne OLS regresije z istimi prediktorji (`waiting ~ errors + C(activity_type) + C(role_group)`) - Y pri tem ni pomemben.
-
-**Pri nas:** največji VIF je 2,38, pod 5.
-
-#### 4. Ordinalnost Y
-
-**Pomen:** kategorije Y imajo naraven vrstni red. To ni statistični test, ampak lastnost zasnove.
-
-**Pri nas:** Brez < Zmerno < Visoko je jasno urejeno (0 %, do 25 %, nad 25 % čakanja), zato je izpolnjena.
-
-#### 5. Neodvisnost opazovanj
-
-**Pomen:** enako kot pri logistični regresiji - koraki iste iteracije so lahko povezani, zato je v tabeli označena z "ne". Za ordinalni model tega nismo dodatno preverili s cluster-robustnimi SE, smer učinkov pa se ujema z M2, kjer so rezultati s cluster-robustnimi SE ostali značilni.
-
 ---
 
 ## 3 Predstavitev posameznih modelov
@@ -610,19 +535,6 @@ Obeti so 4-krat manjši, verjetnost pa se zmanjša z 72 % na 39 % (ne na 18 %).
 
 **Za zagovor (M5):** "Edini značilen prediktor je tip NNVA z OR 0,25, zato imajo NNVA koraki štirikrat manjše obete za napako kot VA koraki. To ni isto kot štirikrat manjša verjetnost. Trajanje in čakanje nista povezana z napakami; ko upoštevamo tip aktivnosti, trajanje izgubi vpliv. S cluster-robustnimi SE tudi NNVA ni več značilen, zato je ta učinek manj zanesljiv."
 
-### 3.3 Ordinalna regresija
-
-Stolpci: β, SE, p, OR = e^β. Ordinalni model **nima intercepta** - namesto njega ima dva praga.
-
-- **errors:** β = 0,269, OR = 1,31 (p = 0,028) - vsaka napaka poveča obete za **višjo** stopnjo čakanja (Brez → Zmerno ali Zmerno → Visoko) za ~31 %,
-- **NVA:** OR = 2,1 (p = 0,045) - NVA koraki imajo ~2-krat večje obete za višjo stopnjo čakanja kot VA,
-- **NNVA:** ni značilno,
-- **Izvedbene vloge:** OR = 0,51, p = 0,08 - nakazuje manj čakanja, a ni značilno.
-
-**Pragovi** (0,232 in 1,479) so meje na latentni (skriti) lestvici "nagnjenosti k čakanju". Korak, ki ima vrednost Xβ pod prvim pragom, najverjetneje pade v "Brez", nad drugim pa v "Visoko". Sami po sebi nimajo praktične interpretacije, potrebni so za izračun verjetnosti kategorij.
-
-**Skladnost:** ordinalni model potrdi rezultate M2 - napake in NVA koraki pomenijo več čakanja. To, da dva različna modela pokažeta isto smer, je dober argument na zagovoru.
-
 ---
 
 ## 4 Primerjava modelov
@@ -638,7 +550,6 @@ Kriteriji v primerjalni tabeli:
 Sklepi:
 - **Linearni:** M2 je najboljši - najnižji AIC, najnižji RMSE v CV, najvišji R² (OOF). M3 ima najvišji R², a je slabši pri AIC, BIC in CV → **preprileganje** (overfitting): model se nauči šuma v učnih podatkih, ki se ne posploši na nove.
 - **Logistični:** M5 je boljši od M4 (nižji AIC, višji AUC), a v CV AUC pade z 0,69 na 0,60 - šibka napovedna moč.
-- **Ordinalni:** M6 je značilen, a točnost 0,57 v CV je le malo nad 0,55 (vedno ugibaj "Brez").
 
 Stolpični graf prikazuje povprečje CV metrike ± SD za vsak tip modela.
 
@@ -650,7 +561,7 @@ Stolpični graf prikazuje povprečje CV metrike ± SD za vsak tip modela.
 
 **Zakaj CV?** Metrike na učnih podatkih (R², AUC) so preveč optimistične, ker je model prilagojen prav tem podatkom. CV oceni, kako dobro bi model deloval na novih projektih.
 
-**Stratifikacija:** pri logističnih in ordinalnih modelih je v vsakem delu približno enak delež kategorij kot v celotnih podatkih (`StratifiedKFold`). Brez tega bi lahko nek del imel skoraj same korake z napako in metrika (npr. AUC) bi bila nezanesljiva. Uporabimo fiksen `seed`, da so rezultati ponovljivi in da so vsi modeli testirani na istih delih.
+**Stratifikacija:** pri logističnih modelih je v vsakem delu približno enak delež kategorij kot v celotnih podatkih (`StratifiedKFold`). Brez tega bi lahko nek del imel skoraj same korake z napako in metrika (npr. AUC) bi bila nezanesljiva. Uporabimo fiksen `seed`, da so rezultati ponovljivi in da so vsi modeli testirani na istih delih.
 
 **Zakaj je R² po delih negativen?** R² v testnem delu se računa glede na povprečje tega dela (~19 točk). Negativen R² pomeni, da je model na tem delu slabši kot povprečje testnega dela. Pri tako majhnih delih je to pogosto, sploh če pride v del nekaj ekstremnih čakanj. Zato izračunamo še **R² (OOF)** (out-of-fold): zberemo vse napovedi iz testnih delov (vsak korak je napovedan natanko enkrat, z modelom, ki ga ni videl) in izračunamo en R² na vseh 189 točkah. M2: 0,062, M3: 0,033, M1: 0,013.
 
@@ -677,7 +588,6 @@ Stolpični graf prikazuje povprečje CV metrike ± SD za vsak tip modela.
 **Ugotovitve (Analyze):**
 - na čakanje vplivajo trajanje koraka, NVA tip koraka (~2-krat več čakanja) in napake (~16 % več na napako),
 - napake so odvisne predvsem od tipa aktivnosti (NNVA koraki jih skoraj nimajo), ne od časa,
-- ordinalni model potrdi: več napak in NVA → višja stopnja čakanja,
 - smer vplivov je stabilna tudi s cluster-robustnimi SE.
 
 **Omejitve:**
@@ -699,7 +609,7 @@ Stolpični graf prikazuje povprečje CV metrike ± SD za vsak tip modela.
 
 **Zakaj OLS?** Je standardna metoda za linearno regresijo z zvezno ciljno spremenljivko. Ob izpolnjenih predpostavkah daje najboljše nepristranske linearne ocene (Gauss-Markov), koeficienti so enostavni za interpretacijo.
 
-**Zakaj lahko uporabimo linearno regresijo, če normalnost ni izpolnjena?** Za nepristranske koeficiente (Gauss-Markov) normalnost ni potrebna, potrebne so linearnost, homoskedastičnost in neodvisnost, ki so izpolnjene. Normalnost vpliva le na točnost p-vrednosti, ki pa so pri n = 189 zaradi CLT približno pravilne. Zaradi 55 % ničel linearni model ni idealen, zato ga dopolnjujeta logistični in ordinalni model.
+**Zakaj lahko uporabimo linearno regresijo, če normalnost ni izpolnjena?** Za nepristranske koeficiente (Gauss-Markov) normalnost ni potrebna, potrebne so linearnost, homoskedastičnost in neodvisnost, ki so izpolnjene. Normalnost vpliva le na točnost p-vrednosti, ki pa so pri n = 189 zaradi CLT približno pravilne. Zaradi 55 % ničel linearni model ni idealen; formalno bi bil primernejši dvodelni (hurdle) ali Tobit model.
 
 **Kaj je razlika med R² in prilagojenim R²?** R² vedno naraste z dodajanjem prediktorjev. Prilagojeni R² ga kaznuje s številom prediktorjev in se lahko tudi zmanjša, če nova spremenljivka ne prinese dovolj.
 
@@ -718,5 +628,3 @@ Stolpični graf prikazuje povprečje CV metrike ± SD za vsak tip modela.
 **Zakaj ne odstranimo osamelcev?** So realni koraki iz posebnih scenarijev, ne napake pri vnosu. Prav ti scenariji so del procesa, ki ga želimo izboljšati. Cookove razdalje so tudi vse majhne (< 0,1).
 
 **Zakaj logistična regresija za napake in ne linearna?** Y je binaren (0/1). Linearna bi lahko napovedala vrednosti izven [0, 1] in kršila predpostavke (napake napovedi ne morejo biti normalne ali homoskedastične).
-
-**Razlika med logit in ordinal?** Logistična napoveduje 2 kategoriji, ordinalna več kategorij z vrstnim redom - z enim naborom β in več pragovi.
